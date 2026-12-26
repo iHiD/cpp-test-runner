@@ -30,6 +30,15 @@ Catch can report the tests results in [JUnit][junit] formatted xml when enabled,
 
 This file is parsed with Python and the [junitparser][junitparser-lib] library in the `process.py` script that outputs a `results.json` file that respects the test runners specifications.
 
+# Run a program
+
+`./bin/run-program.sh <program-dir>` builds every `.cpp` file in that folder into one program and runs it once.
+The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
+The program inherits them, and its library uses them to send each call to the caller and read the reply.
+The program's output, error output and exit code are its own, and a program that doesn't compile gives the compiler's.
+
+`./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which runs the programs in `program-tests/` with a stand-in for the caller.
+
 # The client-side runner
 
 The same `bin/run.sh` also runs in the browser, on a wasm kernel that provides a real Linux userland.
