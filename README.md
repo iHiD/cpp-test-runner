@@ -32,12 +32,17 @@ This file is parsed with Python and the [junitparser][junitparser-lib] library i
 
 # Run a program
 
-`./bin/run-program.sh <program-dir>` builds every `.cpp` file in that folder into one program and runs it once.
+A caller that runs one program several times builds it once, so building and running are two scripts.
+
+`./bin/build-program.sh <program-dir>` builds every `.cpp` file in that folder into one program with `g++`, and leaves it in the folder as `program`.
+Its output, error output and exit code are the compiler's, so a program that doesn't compile gives an exit code other than 0.
+
+`./bin/run-program.sh <program-dir>` runs that program once.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
-The program's output, error output and exit code are its own, and a program that doesn't compile gives the compiler's.
+The program's output, error output and exit code are its own.
 
-`./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which runs the programs in `program-tests/` with a stand-in for the caller.
+`./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
 # The client-side runner
 
