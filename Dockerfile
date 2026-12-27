@@ -15,4 +15,6 @@ RUN git clone https://github.com/catchorg/Catch2.git --depth 1 --branch v3.4.0 &
 WORKDIR /opt/test-runner
 COPY . .
 RUN g++ -I ./include ./src/*.cpp -o ./bin/exercism_parser -lboost_system -lboost_json
+RUN g++ -std=c++17 -O1 program-support/program_errors.cpp -o ./bin/program_errors -lboost_json && \
+    g++ -std=c++17 -g -O1 -c program-support/crash_report.cpp -o program-support/crash_report.o
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]
