@@ -42,7 +42,50 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.structured_errors`, separated by tabs.
+
+## Errors (`programs.structured_errors`)
+
+When the program doesn't compile, `bin/build-program.sh` sends an `@error_raised` event for each error.
+When the program crashes, `bin/run-program.sh` sends one.
+The event's fields are the kind, the line, the type and the message, then pairs of a name and a value.
+Each field is escaped, so a tab is written `\t`, a new line `\n` and a backslash `\\`.
+
+| Field | Compile error | Crash |
+|---|---|---|
+| kind | `compile` | `runtime` |
+| line | The line g++ names | The innermost line of `main.cpp` that was running, or empty |
+| type | Empty | The exception's type, such as `std::invalid_argument`, or the signal, such as `SIGSEGV` |
+| message | g++'s message | The exception's `what()`, the signal's description or the assertion that failed |
+| `file` | The file g++ names | `main.cpp`, when the line is known |
+| `start_column`, `end_line`, `end_column` | Where g++ marks the error, counted from 1, with the end column the last one marked | Not sent |
+| `raw` | The text g++ printed for this error, which still goes to the error output | Not sent |
+
+After a crash, the script sends an `@error_frame_added` event for each place in `main.cpp` that was running, innermost first.
+Its fields are the line, the file and the function.
+
+```
+@error_raised	compile	3		'jump' was not declared in this scope	file	main.cpp	start_column	5	end_line	3	end_column	8	raw	./main.cpp:3:5: error: ...
+@error_raised	compile	4		invalid operands of types 'const char [4]' and 'int' to binary 'operator*'	file	main.cpp	start_column	23	end_line	4	end_column	23	raw	./main.cpp:4:23: error: ...
+```
+
+```
+@error_raised	runtime	8	std::invalid_argument	parts must not be zero	file	main.cpp
+@error_frame_added	8	main.cpp	divide
+@error_frame_added	14	main.cpp	share
+@error_frame_added	20	main.cpp	main
+```
+
+g++ writes each compile error as data in a SARIF file, which `bin/program_errors` reads.
+It is built in the image from [program-support/program_errors.cpp](program-support/program_errors.cpp).
+If the build fails with no error in those files, such as when linking fails, the script sends one error with an empty line and the compiler's whole output as its message.
+
+To find where a program crashed, the build links in [program-support/crash_report.cpp](program-support/crash_report.cpp), and builds with debug information and without PIE.
+When an exception reaches `std::terminate`, or an `assert` fails, it keeps the stack and what went wrong.
+When the program receives `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL` or `SIGABRT`, it writes the signal, the exception or assertion, and the addresses on the stack to a file, then dies of the same signal.
+`bin/run-program.sh` then looks the addresses up with `addr2line`.
+A program that calls `abort` itself has a stack that ends in the C library, so its error has the signal and no line.
+A program that the caller stops, or that its library stops after a failed call, sends no error.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

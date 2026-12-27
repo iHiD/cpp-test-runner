@@ -1,0 +1,7 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors
+program_started	0
+move	19
+@error_raised	runtime	8	std::invalid_argument	parts must not be zero	file	main.cpp
+@error_frame_added	8	main.cpp	divide
+@error_frame_added	14	main.cpp	share
+@error_frame_added	20	main.cpp	main
