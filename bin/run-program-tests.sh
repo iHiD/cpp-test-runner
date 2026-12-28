@@ -50,8 +50,12 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The stand-in reads the events still in the pipe, and stops when the pipe closes.
+    # If the program never opened the pipe, it is stopped after a second.
+    ( sleep 1; kill "${caller}" 2> /dev/null ) &
+    watchdog=$!
     wait "${caller}" 2> /dev/null
+    kill "${watchdog}" 2> /dev/null
 }
 
 check() {
