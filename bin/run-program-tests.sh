@@ -118,6 +118,12 @@ run_program 'ok'
 diff "${work_dir}/received" program-tests/prints/expected_calls.txt || exit_code=1
 diff "${work_dir}/output" program-tests/prints/expected_output.txt || exit_code=1
 
+echo "prints-then-abort: a print sent before the program dies is in stdout too"
+build_program program-tests/prints-then-abort
+run_program 'ok'
+check "prints-then-abort: exit code" "${program_exit_code}" 134
+check "prints-then-abort: output" "$(cat "${work_dir}/output")" "before"
+
 echo "lines: a program the tracer can't rewrite runs untraced"
 build_program program-tests/untraceable
 check "untraceable: build exit code" "${build_exit_code}" 0

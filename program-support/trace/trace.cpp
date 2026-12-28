@@ -93,6 +93,10 @@ void printed(const char* text, size_t length) {
     if (text[length - 1] == '\n') send_pending();
 }
 
+// A program that crashes loses what stdio still holds, and the engine keeps all of stdout if a sent print is missing
+// from it. So each line of text that has been sent is also flushed to stdout.
+bool flush_after(const char* text, size_t length) { return printing() && length > 0 && text[length - 1] == '\n'; }
+
 // std::cout writes through this, and it passes everything on to the stream buffer it replaced.
 struct LineBuffer : std::streambuf {
     std::streambuf* original;
@@ -101,11 +105,15 @@ struct LineBuffer : std::streambuf {
         if (c == traits_type::eof()) return traits_type::not_eof(c);
         char ch = static_cast<char>(c);
         printed(&ch, 1);
-        return original->sputc(ch);
+        int result = original->sputc(ch);
+        if (flush_after(&ch, 1)) original->pubsync();
+        return result;
     }
     std::streamsize xsputn(const char* text, std::streamsize length) override {
         printed(text, static_cast<size_t>(length));
-        return original->sputn(text, length);
+        std::streamsize result = original->sputn(text, length);
+        if (flush_after(text, static_cast<size_t>(length))) original->pubsync();
+        return result;
     }
     int sync() override {
         if (printing()) send_pending();
@@ -248,19 +256,25 @@ int __wrap_vprintf(const char* format, va_list arguments) {
         std::vsnprintf(text.data(), text.size() + 1, format, arguments);
     }
     worlds::printed(text.data(), text.size());
-    return static_cast<int>(std::fwrite(text.data(), 1, text.size(), stdout));
+    int written = static_cast<int>(std::fwrite(text.data(), 1, text.size(), stdout));
+    if (worlds::flush_after(text.data(), text.size())) std::fflush(stdout);
+    return written;
 }
 
 int __wrap_puts(const char* text) {
     std::string line = std::string(text) + "\n";
     worlds::printed(line.data(), line.size());
-    return std::fputs(line.c_str(), stdout) < 0 ? EOF : 1;
+    int result = std::fputs(line.c_str(), stdout) < 0 ? EOF : 1;
+    if (worlds::flush_after(line.data(), line.size())) std::fflush(stdout);
+    return result;
 }
 
 int __wrap_putchar(int c) {
     char ch = static_cast<char>(c);
     worlds::printed(&ch, 1);
-    return std::fputc(c, stdout);
+    int result = std::fputc(c, stdout);
+    if (worlds::flush_after(&ch, 1)) std::fflush(stdout);
+    return result;
 }
 
 }
