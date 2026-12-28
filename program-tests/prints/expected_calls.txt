@@ -1,0 +1,18 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines	programs.stdout_per_line
+program_started	0
+@line_started	13
+@stdout_written	13	Start: 
+@variable_changed	7	name	"maze"
+@line_started	8
+@stdout_written	8	greeting maze\n
+@line_started	9
+@stdout_written	13	hello maze\n
+@line_started	14
+move	14
+@stdout_written	14	moved\n
+@line_started	15
+@stdout_written	15	1 steps\n
+@line_started	16
+@stdout_written	16	done\n
+@line_started	17
+@stdout_written	17	tab\there

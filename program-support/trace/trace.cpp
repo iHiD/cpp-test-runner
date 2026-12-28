@@ -1,6 +1,9 @@
 // Sends the line tracer's events to the caller, on the calls pipe named by INTEROP_CALLS.
 // bin/build-program.sh links this into the traced copy of the program only.
 //
+// It also sends each print with the line that is running, from std::cout and from printf, puts and putchar,
+// and still writes the print to stdout. The engine cuts the sent prints out of stdout.
+//
 // The interop layer writes world calls to the same pipe through its own stream, and flushes each one.
 // This file writes each line's events with one write, so the two never interleave.
 
@@ -8,8 +11,11 @@
 
 #include <cerrno>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
+#include <iostream>
 #include <unistd.h>
 
 namespace worlds {
@@ -27,6 +33,12 @@ long lines_sent = 0;
 std::string events;
 
 bool sending() { return started && !stopped && pipe_fd >= 0; }
+// Prints are still sent after the line limit, with the line that the tracer keeps track of.
+bool printing() { return started && pipe_fd >= 0; }
+
+// The text printed on the current line since its last new line, so `std::cout << "a" << b << "\n"` is one event.
+std::string pending;
+int pending_line = 0;
 
 // A tab, a new line, a carriage return and a backslash inside a field are written as \t, \n, \r and \\.
 void add_field(std::string_view text) {
@@ -54,6 +66,60 @@ void send_events() {
     }
     events.clear();
 }
+
+void add_pending() {
+    if (pending.empty()) return;
+    events += "@stdout_written";
+    add_field(std::to_string(pending_line));
+    add_field(pending);
+    events += '\n';
+    pending.clear();
+}
+
+void send_pending() {
+    add_pending();
+    if (!events.empty()) send_events();
+}
+
+int current_line() { return top ? top->line : 0; }
+
+// Adds printed text to the pending print. A new line, or text from another line, sends what is pending first.
+void printed(const char* text, size_t length) {
+    if (!printing() || length == 0) return;
+    int line = current_line();
+    if (!pending.empty() && line != pending_line) send_pending();
+    pending_line = line;
+    pending.append(text, length);
+    if (text[length - 1] == '\n') send_pending();
+}
+
+// std::cout writes through this, and it passes everything on to the stream buffer it replaced.
+struct LineBuffer : std::streambuf {
+    std::streambuf* original;
+    explicit LineBuffer(std::streambuf* original) : original(original) {}
+    int overflow(int c) override {
+        if (c == traits_type::eof()) return traits_type::not_eof(c);
+        char ch = static_cast<char>(c);
+        printed(&ch, 1);
+        return original->sputc(ch);
+    }
+    std::streamsize xsputn(const char* text, std::streamsize length) override {
+        printed(text, static_cast<size_t>(length));
+        return original->sputn(text, length);
+    }
+    int sync() override {
+        if (printing()) send_pending();
+        return original->pubsync();
+    }
+};
+
+// The stream buffer is never destroyed, because std::cout can still be flushed after static objects are.
+struct InstallLineBuffer {
+    InstallLineBuffer() { std::cout.rdbuf(new LineBuffer(std::cout.rdbuf())); }
+    ~InstallLineBuffer() {
+        if (printing()) send_pending();
+    }
+} install_line_buffer;
 
 void connect() {
     const char* path = std::getenv("INTEROP_CALLS");
@@ -114,6 +180,7 @@ Frame::~Frame() {
 // Each change names the line that ran last in this call, which is the line that made it.
 void Frame::send_changes() {
     if (!sending()) return;
+    add_pending();
     for (Var* var = oldest; var; var = var->newer) {
         std::string value = var->now();
         if (var->sent && value == var->last) continue;
@@ -130,9 +197,11 @@ void Frame::send_changes() {
 void line(int number) {
     Frame* frame = top;
     if (!sending()) {
+        if (printing() && !pending.empty()) send_pending();
         if (frame) frame->line = number;
         return;
     }
+    add_pending();
     if (frame) frame->send_changes();
     if (frame) frame->line = number;
     if (++lines_sent > line_limit) {
@@ -150,3 +219,48 @@ void line(int number) {
 }
 
 }  // namespace worlds
+
+// bin/build-program.sh links the traced program with --wrap for each of these, so a call to printf calls __wrap_printf.
+// gcc turns some calls to printf into puts or putchar, so those are wrapped too.
+extern "C" {
+
+int __wrap_vprintf(const char* format, va_list arguments);
+
+int __wrap_printf(const char* format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    int length = __wrap_vprintf(format, arguments);
+    va_end(arguments);
+    return length;
+}
+
+int __wrap_vprintf(const char* format, va_list arguments) {
+    va_list copy;
+    va_copy(copy, arguments);
+    char small[256];
+    int length = std::vsnprintf(small, sizeof small, format, copy);
+    va_end(copy);
+    if (length < 0) return length;
+    std::string text(static_cast<size_t>(length), '\0');
+    if (static_cast<size_t>(length) < sizeof small) {
+        text.assign(small, static_cast<size_t>(length));
+    } else {
+        std::vsnprintf(text.data(), text.size() + 1, format, arguments);
+    }
+    worlds::printed(text.data(), text.size());
+    return static_cast<int>(std::fwrite(text.data(), 1, text.size(), stdout));
+}
+
+int __wrap_puts(const char* text) {
+    std::string line = std::string(text) + "\n";
+    worlds::printed(line.data(), line.size());
+    return std::fputs(line.c_str(), stdout) < 0 ? EOF : 1;
+}
+
+int __wrap_putchar(int c) {
+    char ch = static_cast<char>(c);
+    worlds::printed(&ch, 1);
+    return std::fputc(c, stdout);
+}
+
+}
