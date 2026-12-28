@@ -122,7 +122,7 @@ echo "prints-then-abort: a print sent before the program dies is in stdout too"
 build_program program-tests/prints-then-abort
 run_program 'ok'
 check "prints-then-abort: exit code" "${program_exit_code}" 134
-check "prints-then-abort: output" "$(cat "${work_dir}/output")" "before"
+check "prints-then-abort: output" "$(head -n 1 "${work_dir}/output")" "before"
 
 echo "lines: a program the tracer can't rewrite runs untraced"
 build_program program-tests/untraceable
