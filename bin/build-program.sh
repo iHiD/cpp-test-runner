@@ -31,19 +31,55 @@ cd "$1" || exit 1
 
 if [ -e .program-is-traced ]; then rm .program-is-traced; fi
 
-g++ -std=c++17 -Wall -Wextra -Wpedantic -o program ./*.cpp || exit $?
+# Each file is compiled on its own, so the traced build below can reuse every object but main.cpp's.
+# The other files compile in the background while main.cpp compiles and is traced.
+if [ -d .build ]; then rm -r .build; fi
+mkdir .build
+compile() {
+    g++ -std=c++17 -Wall -Wextra -Wpedantic -c "./$1" -o ".build/${1%.cpp}.o"
+}
+(
+    status=0
+    for file in *.cpp; do
+        if [ "${file}" != main.cpp ]; then compile "${file}" || status=1; fi
+    done
+    exit "${status}"
+) 2> .build/others-output &
+others=$!
+compile main.cpp 2> .build/main-output
+main_exit_code=$?
 
-# The traced copy is built in a folder of its own, beside copies of the other files, so its includes find them.
+# The traced copy is written beside copies of the other files, so its includes find them.
 # Its warnings would describe the tracer's code, so the student only sees the plain build's.
-if [ -d .trace ]; then rm -r .trace; fi
-mkdir .trace
-for file in ./*; do
-    if [ -f "${file}" ] && [ "${file}" != ./program ]; then cp "${file}" .trace/; fi
-done
-if python3 "${trace_dir}/rewrite.py" main.cpp > .trace/main.cpp &&
-    g++ -std=c++17 -w -I "${trace_dir}" -o .trace/program .trace/*.cpp "${trace_dir}/trace.o" 2> /dev/null; then
-    mv .trace/program program
+# Its first line includes worlds_trace.hpp, which the Dockerfile has precompiled.
+traced=false
+if [ "${main_exit_code}" -eq 0 ]; then
+    mkdir .build/trace
+    for file in ./*; do
+        if [ -f "${file}" ] && [ "${file}" != ./program ]; then cp "${file}" .build/trace/; fi
+    done
+    if python3 "${trace_dir}/rewrite.py" main.cpp > .build/trace/main.cpp &&
+        g++ -std=c++17 -w -I "${trace_dir}" -c .build/trace/main.cpp -o .build/trace/main.o 2> /dev/null; then
+        traced=true
+    fi
+fi
+
+wait "${others}"
+others_exit_code=$?
+cat .build/others-output .build/main-output >&2
+
+exit_code=1
+if [ "${main_exit_code}" -eq 0 ] && [ "${others_exit_code}" -eq 0 ]; then
+    others_objects=$(find .build -maxdepth 1 -name '*.o' ! -name main.o)
+    # shellcheck disable=SC2086
+    g++ -o program .build/main.o ${others_objects}
+    exit_code=$?
+fi
+# shellcheck disable=SC2086
+if [ "${exit_code}" -eq 0 ] && [ "${traced}" = true ] &&
+    g++ -o .build/trace/program .build/trace/main.o ${others_objects} "${trace_dir}/trace.o" 2> /dev/null; then
+    mv .build/trace/program program
     touch .program-is-traced
 fi
-rm -r .trace
-exit 0
+rm -r .build
+exit "${exit_code}"
