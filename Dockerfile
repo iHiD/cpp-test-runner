@@ -22,5 +22,7 @@ RUN apk add --no-cache python3 && \
 WORKDIR /opt/test-runner
 COPY . .
 RUN g++ -I ./include ./src/*.cpp -o ./bin/exercism_parser -lboost_system -lboost_json
-RUN g++ -std=c++17 -O1 -c program-support/trace/trace.cpp -o program-support/trace/trace.o
+# g++ uses this precompiled header for the traced copy of main.cpp. It has debug information, so a build with -g or without can use it.
+RUN g++ -std=c++17 -O1 -c program-support/trace/trace.cpp -o program-support/trace/trace.o && \
+    g++ -std=c++17 -w -g program-support/trace/worlds_trace.hpp -o program-support/trace/worlds_trace.hpp.gch
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]

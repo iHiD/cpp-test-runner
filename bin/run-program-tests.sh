@@ -130,5 +130,26 @@ check "untraceable: build exit code" "${build_exit_code}" 0
 run_program 'ok'
 diff "${work_dir}/received" program-tests/untraceable/expected_calls.txt || exit_code=1
 
+echo "warnings: the build shows the plain build's warnings, on the student's lines, and still traces the program"
+build_program program-tests/warnings
+check "warnings: build exit code" "${build_exit_code}" 0
+check "warnings: traced" "$(if [ -e "${work_dir}/program/.program-is-traced" ]; then echo yes; fi)" yes
+for warning in "main.cpp:3:[0-9]*: warning: unused parameter 'speed'" "main.cpp:4:[0-9]*: warning: unused variable 'unused'"; do
+    grep -q "${warning}" "${work_dir}/build-output" || {
+        echo "warnings: the build's output has no line matching ${warning}"
+        cat "${work_dir}/build-output"
+        exit_code=1
+    }
+done
+
+echo "undefined-function: a link error comes back from the build"
+build_program program-tests/undefined-function
+check "undefined-function: build exit code" "${build_exit_code}" 1
+grep -q "undefined reference to .go()" "${work_dir}/build-output" || {
+    echo "undefined-function: the build's output has no undefined reference to go()"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+
 rm -r "${work_dir}"
 exit ${exit_code}
