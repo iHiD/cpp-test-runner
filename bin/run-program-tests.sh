@@ -50,8 +50,12 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The stand-in reads the events still in the pipe, and stops when the pipe closes.
+    # If the program never opened the pipe, it is stopped after a second.
+    ( sleep 1; kill "${caller}" 2> /dev/null ) &
+    watchdog=$!
     wait "${caller}" 2> /dev/null
+    kill "${watchdog}" 2> /dev/null
 }
 
 check() {
@@ -75,12 +79,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 6,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 6,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 6,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 6,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the compiler's error and exit code come back from the build"
@@ -97,6 +101,40 @@ run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
 grep -q "Run bin/build-program.sh first" "${work_dir}/output" || {
     echo "does-not-compile: the output doesn't say that the program wasn't built"
+    exit_code=1
+}
+
+echo "lines: the traced build sends each line that runs and each change to a variable"
+build_program program-tests/lines
+check "lines: build exit code" "${build_exit_code}" 0
+run_program 'ok\ttrue'
+diff "${work_dir}/received" program-tests/lines/expected_calls.txt || exit_code=1
+check "lines: exit code" "${program_exit_code}" 0
+
+echo "lines: a program the tracer can't rewrite runs untraced"
+build_program program-tests/untraceable
+check "untraceable: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+diff "${work_dir}/received" program-tests/untraceable/expected_calls.txt || exit_code=1
+
+echo "warnings: the build shows the plain build's warnings, on the student's lines, and still traces the program"
+build_program program-tests/warnings
+check "warnings: build exit code" "${build_exit_code}" 0
+check "warnings: traced" "$(if [ -e "${work_dir}/program/.program-is-traced" ]; then echo yes; fi)" yes
+for warning in "main.cpp:3:[0-9]*: warning: unused parameter 'speed'" "main.cpp:4:[0-9]*: warning: unused variable 'unused'"; do
+    grep -q "${warning}" "${work_dir}/build-output" || {
+        echo "warnings: the build's output has no line matching ${warning}"
+        cat "${work_dir}/build-output"
+        exit_code=1
+    }
+done
+
+echo "undefined-function: a link error comes back from the build"
+build_program program-tests/undefined-function
+check "undefined-function: build exit code" "${build_exit_code}" 1
+grep -q "undefined reference to .go()" "${work_dir}/build-output" || {
+    echo "undefined-function: the build's output has no undefined reference to go()"
+    cat "${work_dir}/build-output"
     exit_code=1
 }
 

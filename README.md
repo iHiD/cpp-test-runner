@@ -42,7 +42,27 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+## Lines and variables
+
+Once the student's code has compiled, `bin/build-program.sh` builds the program again from a traced copy of `main.cpp`.
+`program-support/trace/rewrite.py` writes the copy with tree-sitter, and keeps every statement on its own line.
+It puts a call to `worlds::line(N)` before each statement, and a watcher after each declaration of a local variable.
+Each function starts with a `worlds::Frame`, which also watches the parameters.
+`program-support/trace/trace.cpp` sends the events on the calls pipe.
+
+- Before each line, the program sends `@variable_changed` for each watched variable whose value has changed since the last line, then `@line_started`.
+  So a change made through a reference, or by a call such as `v.push_back(4)`, is sent too.
+- A change made by the last line of a block or a function is sent when the block ends or the function returns.
+- A `for` or `while` line is sent each time its condition is checked, and a range `for` line on each pass.
+- Values are text: a string quoted as in C++, a container as `{1, 2}`, a map as `{"a": 1}`, and a struct or class defined in `main.cpp` as `Robot{moves: 1}`.
+  A value of any other type shows as `?`, unless `<<` can print it.
+- After 10,000 lines the program sends `@lines_stopped` and carries on untraced.
+
+Only `main.cpp` is traced, and only once `main` starts.
+A member changed inside a method shows up when the caller's line ends, as a change to the variable that holds the object.
+If the traced copy doesn't compile, `program` is the plain build, and `bin/run-program.sh` leaves `programs.executed_lines` out of `@launched`.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
