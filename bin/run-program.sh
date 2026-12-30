@@ -23,11 +23,17 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+# bin/build-program.sh leaves .program-is-traced beside a program built from the traced copy of main.cpp.
+launched='@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.structured_errors'
+if [ -e "$1/.program-is-traced" ]; then
+    launched="${launched}\tprograms.executed_lines\tprograms.stdout_per_line"
+fi
+
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.structured_errors\n' >&9
+    printf "${launched}\n" >&9
 fi
 
 runner_dir=$(cd "$(dirname "$0")/.." && pwd)
