@@ -1,6 +1,14 @@
-@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors	programs.executed_lines	programs.stdout_per_line
 program_started	0
+@line_started	19
 move	19
+@line_started	20
+@variable_changed	12	total	10
+@line_started	14
+@variable_changed	5	total	10
+@variable_changed	5	parts	0
+@line_started	7
+@line_started	8
 @error_raised	runtime	8	std::invalid_argument	parts must not be zero	file	main.cpp
 @error_frame_added	8	main.cpp	divide
 @error_frame_added	14	main.cpp	share
