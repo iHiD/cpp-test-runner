@@ -24,7 +24,7 @@ fi
 # bin/build-program.sh leaves .program-is-traced beside a program built from the traced copy of main.cpp.
 launched='@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout'
 if [ -e "$1/.program-is-traced" ]; then
-    launched="${launched}\tprograms.executed_lines"
+    launched="${launched}\tprograms.executed_lines\tprograms.stdout_per_line"
 fi
 
 # The program inherits this open end of the calls pipe, so a caller that reads

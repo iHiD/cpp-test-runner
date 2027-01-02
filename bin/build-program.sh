@@ -10,7 +10,8 @@
 # The compiler's output, error output and exit code.
 # The built program is left in the folder as `program`.
 # Once the student's own code has compiled, the script builds the program again from a traced copy of main.cpp,
-# which reports each line and each change to a variable. If that copy fails to build, `program` is the plain build.
+# which reports each line, each change to a variable and each print with its line.
+# If that copy fails to build, `program` is the plain build.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -21,7 +22,7 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\n' > "${INTEROP_CALLS}"
 fi
 
 runner_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -77,7 +78,8 @@ if [ "${main_exit_code}" -eq 0 ] && [ "${others_exit_code}" -eq 0 ]; then
 fi
 # shellcheck disable=SC2086
 if [ "${exit_code}" -eq 0 ] && [ "${traced}" = true ] &&
-    g++ -o .build/trace/program .build/trace/main.o ${others_objects} "${trace_dir}/trace.o" 2> /dev/null; then
+    g++ -o .build/trace/program .build/trace/main.o ${others_objects} "${trace_dir}/trace.o" \
+        -Wl,--wrap=printf,--wrap=vprintf,--wrap=puts,--wrap=putchar 2> /dev/null; then
     mv .build/trace/program program
     touch .program-is-traced
 fi

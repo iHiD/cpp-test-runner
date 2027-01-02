@@ -1,0 +1,6 @@
+Start: greeting maze
+hello maze
+moved
+1 steps
+done
+tab	here

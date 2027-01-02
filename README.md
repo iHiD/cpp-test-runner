@@ -42,7 +42,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines` and `programs.stdout_per_line`, separated by tabs.
 
 ## Lines and variables
 
@@ -59,6 +59,20 @@ Each function starts with a `worlds::Frame`, which also watches the parameters.
 - Values are text: a string quoted as in C++, a container as `{1, 2}`, a map as `{"a": 1}`, and a struct or class defined in `main.cpp` as `Robot{moves: 1}`.
   A value of any other type shows as `?`, unless `<<` can print it.
 - After 10,000 lines the program sends `@lines_stopped` and carries on untraced.
+
+## Prints
+
+The traced program also sends each print with the line that printed it.
+
+- `std::cout` writes through a stream buffer in `program-support/trace/trace.cpp`, which sends `@stdout_written` with the line that is running.
+- The traced build links with `--wrap` for `printf`, `vprintf`, `puts` and `putchar`, so those prints are sent the same way.
+- Text is sent at each new line, at each flush, and before the next line starts, so `std::cout << "Hello " << name << "\n"` is one event.
+  If a print calls a function that prints, as in `std::cout << "Start: " << greet()`, the text before the call is sent first, on the caller's line.
+- Every print still reaches stdout, and the engine cuts the sent text out of it.
+- Prints are still sent after `@lines_stopped`.
+
+Writes to `std::cerr`, writes through other C functions such as `fprintf(stdout, ...)`, and every print when the traced build fails reach stdout with no line.
+Text with no new line that comes just before a world call on the same line is sent after the call.
 
 Only `main.cpp` is traced, and only once `main` starts.
 A member changed inside a method shows up when the caller's line ends, as a change to the variable that holds the object.
